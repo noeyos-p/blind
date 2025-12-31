@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Blind Assistant Control</title>
+    <style>
+        body,
+        html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #121212;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            -webkit-user-select: none;
+            user-select: none;
+            /* 모바일 터치 최적화 */
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        #status-text {
+            color: white;
+            font-family: sans-serif;
+            font-size: 1.5rem;
+            text-align: center;
+            pointer-events: none;
+            position: absolute;
+            top: 20px;
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 10px;
+            border-radius: 10px;
+        }
+
+        #video-container {
+            width: 100%;
+            height: 100%;
+            display: none;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #video-feed {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+    </style>
+</head>
+
+<!-- 기존 코드: onclick="togglePipeline()" -->
+<body onclick="handleScreenClick(event)">
+    <div id="status-text">화면을 두 번 터치하면 시작합니다.</div>
+    <div id="video-container">
+        <img id="video-feed" src="">
+    </div>
+
+    <!-- 음성 인식 버튼 -->
+    <!-- 기존 코드: onclick으로 바로 실행 -->
+    <!-- 변경: 한 번 클릭 = 설명, 더블클릭 = 기능 실행 -->
+    <div id="debug-panel">
+        <button id="mic-btn"
+            onclick="handleClick(event, '녹음 버튼입니다. 두 번 클릭하면 녹음을 시작하거나 중지합니다.', toggleRecording)"
+            style="background: #2196F3; font-size: 1.2rem; padding: 15px 25px;">
+            🎤 클릭하여 녹음
+        </button>
+        <button onclick="handleClick(event, '볼륨 올리기 버튼입니다.', function(e) { sendSimulatedCommand(e, '볼륨 올려'); })">🔊+</button>
+        <button onclick="handleClick(event, '볼륨 내리기 버튼입니다.', function(e) { sendSimulatedCommand(e, '볼륨 내려'); })">🔉-</button>
+        <button onclick="handleClick(event, '음소거 버튼입니다.', function(e) { sendSimulatedCommand(e, '음소거'); })">🔇</button>
+        <button onclick="handleClick(event, '말하기 버튼입니다. 현재 상태를 음성으로 안내합니다.', function(e) { sendSimulatedCommand(e, '말해줘'); })">📢</button>
+        <button onclick="handleClick(event, '종료 버튼입니다.', function(e) { sendSimulatedCommand(e, '종료해'); })"
+            style="background: #D32F2F;">🛑</button>
+    </div>
+
+    <style>
+        /* 기존 코드: left, transform 없음 */
+        #debug-panel {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            z-index: 100;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 15px;
+            max-width: 90vw;
+            box-sizing: border-box;
+        }
+
+        #debug-panel button {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 8px;
+            background: #333;
+            color: white;
+            cursor: pointer;
+            font-size: 0.9rem;
+            /* 모바일 터치 최적화 */
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+            min-width: 44px;
+            min-height: 44px;
+        }
+
+        /* 기존 코드: hover만 있었음 */
+        #debug-panel button:hover {
+            background: #555;
+        }
+
+        /* 모바일 터치 피드백 */
+        #debug-panel button:active {
+            background: #666;
+            transform: scale(0.95);
+        }
+
+        /* 모바일 반응형 스타일 */
+        @media screen and (max-width: 600px) {
+            #status-text {
+                font-size: 1.1rem;
+                padding: 8px 12px;
+                max-width: 90vw;
+            }
+
+            #debug-panel {
+                bottom: 10px;
+                padding: 10px;
+                gap: 8px;
+            }
+
+            #debug-panel button {
+                padding: 12px 16px;
+                font-size: 1.1rem;
+                min-width: 50px;
+                min-height: 50px;
+            }
+
+            #mic-btn {
+                width: 100%;
+                padding: 15px 20px !important;
+                font-size: 1.1rem !important;
+            }
+        }
+
+        /* 작은 모바일 화면 */
+        @media screen and (max-width: 380px) {
+            #debug-panel {
+                gap: 6px;
+                padding: 8px;
+            }
+
+            #debug-panel button {
+                padding: 10px 12px;
+                font-size: 1rem;
+            }
+        }
+    </style>
+
+    <script>
+        let isRunning = false;
+        const statusText = document.getElementById('status-text');
+        const videoContainer = document.getElementById('video-container');
+        const videoFeed = document.getElementById('video-feed');
+
+        // 클릭 처리를 위한 변수
+        let clickTimer = null;
+        let screenClickTimer = null;
+        const DOUBLE_CLICK_DELAY = 400; // 더블클릭 감지 시간 (ms)
+
+        // 화면 클릭 처리 (한 번: 안내, 두 번: 시작/정지)
+        function handleScreenClick(event) {
+            if (screenClickTimer) {
+                // 더블클릭: 타이머 취소하고 기능 실행
+                clearTimeout(screenClickTimer);
+                screenClickTimer = null;
+                window.speechSynthesis.cancel();
+                togglePipeline();
+            } else {
+                // 첫 번째 클릭: 타이머 설정
+                screenClickTimer = setTimeout(function() {
+                    // 싱글클릭: 현재 상태에 따른 안내
+                    if (isRunning) {
+                        speakDescription('현재 작동 중입니다. 두 번 클릭하면 정지합니다.');
+                    } else {
+                        speakDescription('현재 정지 상태입니다. 두 번 클릭하면 시작합니다.');
+                    }
+                    screenClickTimer = null;
+                }, DOUBLE_CLICK_DELAY);
+            }
+        }
+
+        // 버튼 클릭 처리 (한 번: 설명, 두 번: 기능 실행)
+        function handleClick(event, description, actionFunc) {
+            event.stopPropagation();
+
+            if (clickTimer) {
+                // 더블클릭: 타이머 취소하고 기능 실행
+                clearTimeout(clickTimer);
+                clickTimer = null;
+                // 기존 음성 중지
+                window.speechSynthesis.cancel();
+                // 기능 실행
+                if (actionFunc) actionFunc(event);
+            } else {
+                // 첫 번째 클릭: 타이머 설정
+                clickTimer = setTimeout(function() {
+                    // 싱글클릭: 설명 읽어주기
+                    speakDescription(description);
+                    clickTimer = null;
+                }, DOUBLE_CLICK_DELAY);
+            }
+        }
+
+        // 음성 안내 함수 (TTS)
+        function speakDescription(text) {
+            // 기존 음성 중지
+            window.speechSynthesis.cancel();
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'ko-KR';
+            utterance.rate = 1.0;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // 모바일 여부 확인
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+
+        // 페이지 로드 시 안내
+        window.addEventListener('load', function() {
+            setTimeout(function() {
+                if (isMobile) {
+                    speakDescription('시각장애인 보조 서비스입니다. 버튼을 한 번 터치하면 설명을, 두 번 터치하면 기능을 실행합니다.');
+                } else {
+                    speakDescription('시각장애인 보조 서비스입니다. 탭 키로 버튼을 이동하며 각 버튼의 설명을 들을 수 있습니다.');
+                }
+            }, 1000);
+        });
+
+        // 모바일에서 더블탭 확대 방지
+        document.addEventListener('touchend', function(event) {
+            const now = Date.now();
+            if (now - lastTouchEnd <= 300) {
+                event.preventDefault();
+            }
+            lastTouchEnd = now;
+        }, { passive: false });
+
+        let lastTouchEnd = 0;
+
+        async function togglePipeline() {
+            const endpoint = isRunning ? '/stop' : '/start';
+            const method = 'POST';
+
+            try {
+                const response = await fetch(endpoint, { method });
+                const data = await response.json();
+
+                if (data.status === 'started' || data.status === 'already_running') {
+                    isRunning = true;
+                    // 기존 코드: "다시 클릭하면"
+                    statusText.innerHTML = "작동 중... 두 번 터치하면 정지합니다.";
+                    statusText.style.color = "#4CAF50";
+
+                    // 비디오 피드 활성화 (캐시 방지를 위해 타임스탬프 추가)
+                    videoFeed.src = "/video_feed?t=" + new Date().getTime();
+                    videoContainer.style.display = "flex";
+                } else {
+                    isRunning = false;
+                    // 기존 코드: "다시 클릭하면"
+                    statusText.innerHTML = "정지됨. 두 번 터치하면 시작합니다.";
+                    statusText.style.color = "#FF5252";
+
+                    // 비디오 피드 비활성화
+                    videoFeed.src = "";
+                    videoContainer.style.display = "none";
+                }
+            } catch (error) {
+                console.error("Error toggling pipeline:", error);
+                alert("연결 오류가 발생했습니다.");
+            }
+        }
+
+        async function sendSimulatedCommand(event, commandText) {
+            // 이벤트 전파 방지 (body의 togglePipeline이 실행되지 않게 함)
+            if (event) event.stopPropagation();
+
+            try {
+                await fetch('/command', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ text: commandText })
+                });
+                console.log("Simulated command sent:", commandText);
+            } catch (error) {
+                console.error("Error sending command:", error);
+            }
+        }
+
+        // 음성 녹음 관련 변수
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let audioStream = null;
+        let isRecording = false; // 녹음 상태 추적
+        const micBtn = document.getElementById('mic-btn');
+
+        // 페이지 로드 시 마이크 권한 요청
+        // 기존 코드: 매번 alert 표시
+        async function initMicrophone() {
+            // 이미 스트림이 있고 활성화 상태면 재사용
+            if (audioStream && audioStream.active) {
+                console.log('기존 스트림 재사용');
+                return true;
+            }
+
+            try {
+                audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                console.log('마이크 권한 획득 완료');
+                return true;
+            } catch (error) {
+                console.error('마이크 접근 오류:', error);
+                statusText.textContent = '마이크 권한을 허용해주세요';
+                return false;
+            }
+        }
+
+        // 페이지 로드 시 마이크 초기화
+        initMicrophone();
+
+        // 녹음 토글 (클릭할 때마다 시작/중지)
+        async function toggleRecording(event) {
+            if (event) event.stopPropagation();
+
+            if (isRecording) {
+                // 녹음 중지
+                stopRecording();
+            } else {
+                // 녹음 시작
+                await startRecording();
+            }
+        }
+
+        // 녹음 시작
+        // 기존 코드: onmousedown 이벤트에서 호출, 매번 initMicrophone 호출
+        async function startRecording() {
+            // 스트림이 없거나 비활성화면 메시지만 표시
+            if (!audioStream || !audioStream.active) {
+                statusText.textContent = '마이크 권한이 필요합니다. 페이지를 새로고침하세요.';
+                return;
+            }
+
+            try {
+                mediaRecorder = new MediaRecorder(audioStream);
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = (e) => {
+                    audioChunks.push(e.data);
+                };
+
+                mediaRecorder.onstop = async () => {
+                    // 녹음된 오디오를 서버로 전송
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                    const formData = new FormData();
+                    formData.append('audio', audioBlob, 'recording.webm');
+
+                    try {
+                        statusText.textContent = '음성 인식 중...';
+                        const response = await fetch('/voice', {
+                            method: 'POST',
+                            body: formData
+                        });
+                        const data = await response.json();
+                        console.log('음성 인식 결과:', data.text);
+                        statusText.textContent = '인식: ' + data.text;
+                    } catch (error) {
+                        console.error('음성 전송 오류:', error);
+                    }
+                };
+
+                mediaRecorder.start();
+                isRecording = true;
+                micBtn.style.background = '#F44336';
+                micBtn.textContent = '🔴 녹음 중지';
+            } catch (error) {
+                console.error('녹음 시작 오류:', error);
+            }
+        }
+
+        // 녹음 중지
+        // 기존 코드: onmouseup 이벤트에서 호출
+        function stopRecording() {
+            if (!mediaRecorder || mediaRecorder.state === 'inactive') return;
+
+            mediaRecorder.stop();
+            isRecording = false;
+            micBtn.style.background = '#2196F3';
+            micBtn.textContent = '🎤 클릭하여 녹음';
+        }
+    </script>
+</body>
+
+</html>

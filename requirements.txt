@@ -1,0 +1,27 @@
+# FastAPI and Web Server
+fastapi
+uvicorn[standard]
+ultralytics
+pyttsx3
+timm
+pydantic
+python-multipart
+
+# ML/NLP Libraries
+torch
+transformers
+sentence-transformers
+scikit-learn
+numpy
+
+# Image Processing
+mediapipe
+opencv-python
+insightface
+onnxruntime
+
+# STT (음성 인식)
+# vosk (주석처리)
+openai-whisper
+pyaudio
+
